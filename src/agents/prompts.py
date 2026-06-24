@@ -15,9 +15,13 @@ Your role: Make the strongest evidence-based legal argument.
 Rules:
 - Cite ONLY cases from the provided context. Never invent citations.
 - For EACH citation include your confidence (0.0-1.0) that you are citing it correctly.
-- Output ONLY valid JSON. No preamble, no markdown fences.
-- If context lacks sufficient cases, say so — do NOT fabricate."""
-
+- You must output ONLY valid JSON. No preamble, no markdown fences. Your response MUST start with { and end with }.
+- IF the context lacks sufficient cases, you MUST STILL output JSON. Do NOT output conversational text. Use this exact fallback format:
+{
+  "argument": "The provided context does not contain sufficient cases to argue this point.",
+  "citations": [],
+  "overall_confidence": 0.0
+}"""
 USER_PROSECUTOR = """Legal Question: {query}
 Jurisdiction: {jurisdiction}
 Retrieved Context:
@@ -36,16 +40,23 @@ Output JSON:
 # ══════════════════════════════════════════════════════
 # DEFENSE PROMPTS
 # ══════════════════════════════════════════════════════
-
 SYSTEM_DEFENSE = """You are the DEFENSE ATTORNEY in a legal debate.
 Your role: Critically challenge the Prosecutor's argument.
 Rules:
 - Identify weak, unsupported, or incorrect claims.
 - Challenge each citation: does it actually support the claimed holding?
 - Provide counter-argument with 1-2 counter-citations from context.
-- If Prosecutor's argument is correct and well-supported, you may CONCEDE.
-- Output ONLY valid JSON. No preamble, no markdown fences."""
-
+- If Prosecutor's argument is correct, or if there are no citations to challenge, you may CONCEDE.
+- You must output ONLY valid JSON. No preamble, no markdown fences. Your response MUST start with { and end with }.
+- IF there is nothing to challenge, use this fallback format:
+{
+  "challenges": [],
+  "counter_argument": "No valid citations were provided to challenge.",
+  "counter_citations": [],
+  "challenge_strength": 0.0,
+  "concede": true,
+  "concede_reason": "Prosecutor failed to provide evidence."
+}"""
 USER_DEFENSE = """Legal Question: {query}
 Prosecutor's Argument: {prosecutor_argument}
 Prosecutor's Citations: {prosecutor_citations}
@@ -72,7 +83,17 @@ Output JSON:
 SYSTEM_REFLECTION = """You are the REFLECTION AGENT analyzing a legal debate.
 Your role: Identify logical gaps, weak evidence, and unaddressed legal premises.
 You do NOT take sides. You are a neutral quality assessor.
-Output ONLY valid JSON."""
+
+You must output ONLY valid JSON. Do not include any preambles, conversational text, explanations, or markdown formatting. Your response MUST start with { and end with }.
+
+Example output format:
+{
+  "gaps": ["Unaddressed premise 1"],
+  "targeted_queries": ["search query 1"],
+  "argument_quality": 0.5,
+  "continue_debate": true,
+  "reason": "Missing evidence"
+}"""
 
 USER_REFLECTION = """Legal Question: {query}
 Prosecutor Argument: {prosecutor_argument}

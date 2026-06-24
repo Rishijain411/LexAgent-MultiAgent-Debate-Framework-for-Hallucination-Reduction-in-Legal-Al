@@ -16,7 +16,6 @@ import json
 import re
 import time
 from typing import List
-
 from src.agents.state import LexAgentState
 from src.agents.prompts import SYSTEM_PROSECUTOR, USER_PROSECUTOR
 from src.data.corpus_schema import CorpusDocument, CitationRecord
@@ -82,50 +81,40 @@ def _invoke_llm(llm, prompt: str, max_retries: int = 2) -> str:
                 return "{}"
     return "{}"
 
+logger = get_logger(__name__)
 
 def _safe_parse_json(raw: str, fallback_key: str = "text") -> dict:
     """Parse JSON from LLM output, handling common formatting issues.
 
     Handles:
-      - ```json ... ``` fences
+      - ```json ... 
+``` fences
+      - Conversational filler (e.g., "Explanation: ...")
       - Trailing commas before closing braces/brackets
-      - Leading/trailing whitespace and non-JSON preamble
-      - Empty strings
-
-    Args:
-        raw: Raw LLM output string.
-        fallback_key: Key to use if parsing fails entirely.
-
-    Returns:
-        Parsed dict, or {fallback_key: raw} on failure.
     """
     if not raw or not raw.strip():
         return {}
 
     text = raw.strip()
 
-    # Strip markdown JSON fences: ```json ... ``` or ``` ... ```
-    fence_pattern = r'```(?:json)?\s*([\s\S]*?)\s*```'
-    fence_match = re.search(fence_pattern, text)
-    if fence_match:
-        text = fence_match.group(1).strip()
+    # 1. Extract JSON block using regex (ignores all text outside the braces)
+    # re.DOTALL allows the dot to match newlines, grabbing the full multiline JSON
+    json_match = re.search(r'\{.*\}', text, re.DOTALL)
+    
+    if json_match:
+        extracted_text = json_match.group(0)
+        
+        # 2. Clean up trailing commas (common LLM hallucination in JSON)
+        extracted_text = re.sub(r',\s*([}\]])', r'\1', extracted_text)
+        
+        try:
+            return json.loads(extracted_text)
+        except json.JSONDecodeError:
+            pass # If it still fails, fall through to the warning below
 
-    # Try to extract JSON object from surrounding text
-    # Find the first { and last }
-    first_brace = text.find('{')
-    last_brace = text.rfind('}')
-    if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
-        text = text[first_brace:last_brace + 1]
-
-    # Remove trailing commas before } or ]
-    text = re.sub(r',\s*([}\]])', r'\1', text)
-
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        logger.warning("JSON parse failed. Raw output: %s...", raw[:200])
-        return {fallback_key: raw}
-
+    # 3. Final fallback if no JSON is found or parsing completely fails
+    logger.warning("JSON parse failed. Raw output: %s...", raw[:200])
+    return {fallback_key: raw}
 
 # ══════════════════════════════════════════════════════
 # PROSECUTOR NODE
