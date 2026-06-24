@@ -1,10 +1,10 @@
-# LexAgent v2.0 | Phase 2 | lexagent_graph.py
+# LexAgent v2.0 | Phase 3 | lexagent_graph.py
 """
 LexAgent v2.0 — LangGraph StateGraph
 Full 8-node DVA+ Protocol pipeline.
 
 Node flow:
-  memory_check → retrieve → prosecutor → defense → cce → reflection → ddc
+  memory_check → retrieve → inject_llm → prosecutor → defense → cce → reflection → ddc
     ├─ CONTINUE → retrieve (Round 2 with reflection_queries)
     └─ TERMINATE → judge → memory_store → END
 
@@ -27,40 +27,59 @@ from src.agents.prosecutor_agent import prosecutor_node
 from src.agents.defense_agent import defense_node
 from src.agents.reflection_agent import reflection_node
 from src.agents.judge_agent import judge_node
-from src.novel.cce import cce_node
-from src.novel.ddc import ddc_node
-from src.novel.adaptive_memory import memory_check_node, memory_store_node
+from src.novel.cce import CitationConfidenceEngine, make_cce_node
+from src.novel.ddc import DynamicDebateController, make_ddc_node
+from src.novel.adaptive_memory import AdaptiveMemory, make_memory_nodes
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 
-def build_lexagent_graph(llm: Any, hybrid_retriever: Any):
+def build_lexagent_graph(
+    llm: Any,
+    hybrid_retriever: Any,
+    cce: CitationConfidenceEngine,
+    ddc: DynamicDebateController,
+    memory: AdaptiveMemory,
+    embedder: Any,
+):
     """Build the complete LexAgent v2.0 DVA+ StateGraph.
 
     Creates a LangGraph compiled graph with all 8 nodes and the
     DVA+ Protocol's adaptive loop (DDC-controlled).
 
+    Phase 3 upgrade: accepts real CCE, DDC, and AdaptiveMemory instances
+    instead of stubs, enabling full DVA+ Protocol functionality.
+
     Args:
         llm: LangChain HuggingFacePipeline (Mistral-7B NF4).
         hybrid_retriever: Initialized HybridRetriever instance.
+        cce: Initialized CitationConfidenceEngine instance.
+        ddc: Initialized DynamicDebateController instance.
+        memory: Initialized AdaptiveMemory instance.
+        embedder: SentenceTransformer (Legal-BERT) for memory operations.
 
     Returns:
         Compiled LangGraph ready for .invoke() calls.
     """
+    # ── Create node functions from novel components ─────
+    memory_check_node, memory_store_node = make_memory_nodes(memory, embedder)
+    cce_node_fn = make_cce_node(cce)
+    ddc_node_fn = make_ddc_node(ddc)
+
     builder = StateGraph(LexAgentState)
 
-    # ── Register all 9 nodes ────────────────────────────
-    builder.add_node("memory_check",  memory_check_node)
+    # ── Register all 10 nodes ───────────────────────────
+    builder.add_node("memory_check",  memory_check_node)    # ★ NOVEL (Phase 3)
     builder.add_node("retrieve",      _make_retrieve_node(hybrid_retriever))
     builder.add_node("inject_llm",    _make_inject_llm_node(llm))
     builder.add_node("prosecutor",    prosecutor_node)
     builder.add_node("defense",       defense_node)
-    builder.add_node("cce",           cce_node)            # ★ NOVEL (stub Phase 2)
-    builder.add_node("reflection",    reflection_node)      # ★ NOVEL
-    builder.add_node("ddc",           ddc_node)             # ★ NOVEL (stub Phase 2)
+    builder.add_node("cce",           cce_node_fn)           # ★ NOVEL (Phase 3)
+    builder.add_node("reflection",    reflection_node)       # ★ NOVEL
+    builder.add_node("ddc",           ddc_node_fn)           # ★ NOVEL (Phase 3)
     builder.add_node("judge",         judge_node)
-    builder.add_node("memory_store",  memory_store_node)    # ★ NOVEL (stub Phase 2)
+    builder.add_node("memory_store",  memory_store_node)     # ★ NOVEL (Phase 3)
 
     # ── Entry point ─────────────────────────────────────
     builder.set_entry_point("memory_check")
@@ -94,7 +113,8 @@ def build_lexagent_graph(llm: Any, hybrid_retriever: Any):
     builder.add_edge("memory_store", END)
 
     compiled = builder.compile()
-    logger.info("LexAgent v2.0 DVA+ graph compiled: 10 nodes, 2 conditional edges")
+    logger.info("LexAgent v2.0 DVA+ graph compiled (Phase 3): "
+                "10 nodes, 2 conditional edges, full CCE+DDC+AM")
     return compiled
 
 
