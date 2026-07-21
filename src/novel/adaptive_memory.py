@@ -150,7 +150,7 @@ class AdaptiveMemory:
                 "answer":     state.get("final_answer", ""),
                 "confidence": float(state.get("judge_confidence", 0.0)),
                 "timestamp":  datetime.now().isoformat(),
-                "avg_ccs":    float(state.get("avg_ccs", 0.5)),
+                "avg_ccs":    float(state.get("avg_ccs", 0.0)),
             }],
         )
         logger.info("Verdict cached: id=%s, confidence=%.2f",
@@ -182,7 +182,8 @@ class AdaptiveMemory:
             risk_id = f"risk_{abs(hash(case_name))}"
             risk_vec = embedder.encode(case_name).tolist()
 
-            # Compute running average CCS with existing entry
+            # Compute true running average CCS with existing entry
+            # Welford's online update: new_avg = prev_avg + (new_val - prev_avg) / new_count
             try:
                 existing = self.risk_collection.get(ids=[risk_id])
                 if existing["ids"]:
@@ -190,8 +191,8 @@ class AdaptiveMemory:
                         "avg_ccs", data["ccs"]
                     )
                     prev_count = existing["metadatas"][0].get("count", 1)
-                    new_avg_ccs = (prev_ccs + data["ccs"]) / 2
                     new_count = prev_count + 1
+                    new_avg_ccs = prev_ccs + (data["ccs"] - prev_ccs) / new_count
                 else:
                     new_avg_ccs = data["ccs"]
                     new_count = 1

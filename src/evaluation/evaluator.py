@@ -93,46 +93,76 @@ class LexAgentEvaluator:
             "raw_cas": cas,
         }
 
-    def evaluate_lexagent(self, results: list) -> dict:
-        """Evaluate LexAgent results with ALL metrics including novel ones.
+    def evaluate_lexagent(self, results: list[dict]) -> dict:
+        """Processes raw LangGraph state histories into a unified format for metric scoring.
 
-        Adds DCR★ and DCR interpretation to the standard HR + CAS metrics.
-        For RHR★, use evaluate_rhr() separately (requires live graph).
+        Handles three citation sources from the DVA+ pipeline:
+          1. prosecutor_citations — Prosecutor's proposed citations
+          2. defense_citations   — Defense's counter-citations
+          3. judge_verified_citations — Judge's final verified set (cache-hit results)
+
+        For memory cache-hit results, only judge_verified_citations exist.
+        All three pools are merged and deduplicated by case_name before scoring.
 
         Args:
-            results: List of LexAgent result state dicts (from graph.invoke()).
+            results: List of raw LangGraph state dicts from run_lexagent_full().
 
         Returns:
-            Unified results dict including DCR.
+            Unified metrics dict with hr, cas, dcr, dcr_interpretation,
+            and cache_hit_count.
         """
-        # Convert LexAgent state dicts to baseline-compatible format
-        predictions = []
+        formatted_predictions = []
+        cache_hit_count = 0
+
         for r in results:
-            citations = []
-            for c in r.get("judge_verified_citations", []):
-                if isinstance(c, dict):
-                    citations.append({"case_name": c.get("case_name", "")})
+            seen_names = set()
+            extracted_citations = []
+
+            # Track cache hits (these skip debate, so only judge_verified_citations
+            # are populated — they carry the verified citations from the prior session)
+            if r.get("memory_cache_hit", False):
+                cache_hit_count += 1
+
+            # Source 1: Debate-round citations (prosecutor + defense)
+            proposed_records = (
+                r.get("prosecutor_citations", []) +
+                r.get("defense_citations", [])
+            )
+            # Source 2: Judge-verified citations (populated on cache hits and
+            # after judge completes even in non-cache paths)
+            verified_records = r.get("judge_verified_citations", [])
+
+            for record in proposed_records + verified_records:
+                if isinstance(record, dict):
+                    name = record.get("case_name", "")
                 else:
-                    citations.append({"case_name": getattr(c, "case_name", "")})
-            predictions.append({
+                    name = getattr(record, "case_name", "")
+
+                name = name.strip()
+                if name and name not in seen_names:
+                    seen_names.add(name)
+                    extracted_citations.append({"case_name": name})
+
+            formatted_predictions.append({
                 "answer": r.get("final_answer", ""),
-                "citations": citations,
+                "citations": extracted_citations,
             })
 
-        base = self.evaluate("LexAgent_DVA+", predictions)
+        # Run primary evaluation
+        base = self.evaluate("LexAgent_DVA+", formatted_predictions)
 
-        # ★ NOVEL: Debate Convergence Rate
-        dcr = compute_dcr(results)
-        base["dcr"] = dcr["dcr"]
-        base["dcr_interpretation"] = dcr["interpretation"]
-        base["n_converged"] = dcr["n_converged"]
+        # Calculate novel debate convergence metrics
+        dcr_data = compute_dcr(results)
+        base["dcr"] = dcr_data["dcr"]
+        base["dcr_interpretation"] = dcr_data["interpretation"]
+        base["cache_hit_count"] = cache_hit_count
 
         logger.info(
-            "LexAgent evaluation: HR=%.4f, CAS=%.4f, DCR=%.4f",
-            base["hr"], base["cas"], dcr["dcr"],
+            "LexAgent evaluation: HR=%.4f, CAS=%.4f, DCR=%.4f, cache_hits=%d",
+            base["hr"], base["cas"], base["dcr"], cache_hit_count,
         )
-
         return base
+
 
     def evaluate_rhr(
         self,

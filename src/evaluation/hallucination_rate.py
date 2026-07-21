@@ -23,6 +23,7 @@ from typing import List
 from fuzzywuzzy import fuzz
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
+from config import FUZZY_MATCH_THRESHOLD
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -78,7 +79,7 @@ def compute_hallucination_rate(
                     best_score = ratio
                     best_match = kc
 
-            if best_score < 85:
+            if best_score < FUZZY_MATCH_THRESHOLD:
                 fake += 1
                 fake_list.append({
                     "cited": case_name,

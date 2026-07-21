@@ -13,7 +13,8 @@ from typing import List
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
-from src.baselines.naive_rag import naive_rag_answer, _extract_citations_regex
+from src.baselines.naive_rag import naive_rag_answer
+from src.baselines.citation_utils import _extract_citations_regex
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)

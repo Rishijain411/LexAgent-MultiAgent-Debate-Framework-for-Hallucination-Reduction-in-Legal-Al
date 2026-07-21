@@ -11,10 +11,17 @@ debate round based on three signals:
   2. Number of reflection_gaps (evidence gap signal from Reflection Agent)
   3. challenge_strength (adversarial pressure signal from Defense Agent)
 
-CONTINUE condition (all must be true):
-  - avg_CCS < DDC_CCS_CONTINUE_THRESH (0.60)    — citations are weak
-  - len(reflection_gaps) >= DDC_MIN_GAPS_TO_CONTINUE (1) — gaps exist
-  - debate_round < DDC_MAX_ROUNDS - 1 (< 1)     — budget allows
+CONTINUE conditions (triggers second round, either path):
+  Primary path — all must be true:
+    - avg_CCS < DDC_CCS_CONTINUE_THRESH (0.60)    — citations are weak
+    - len(reflection_gaps) >= DDC_MIN_GAPS_TO_CONTINUE (1) — gaps exist
+    - debate_round < DDC_MAX_ROUNDS - 1 (< 1)     — budget allows
+  Secondary path (adversarial pressure override):
+    - challenge_strength > DDC_CHALLENGE_STRENGTH_THRESH (0.5) — strong challenge
+    - len(reflection_gaps) >= DDC_MIN_GAPS_TO_CONTINUE (1) — gaps exist
+    - debate_round < DDC_MAX_ROUNDS - 1 (< 1)     — budget allows
+
+Both paths require the round budget check (enforced via hard stop above).
 
 This is the first debate termination policy in legal QA that uses citation
 quality signals. The ablation study (A4) in the paper directly validates
@@ -27,7 +34,10 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
-from config import DDC_MAX_ROUNDS, DDC_CCS_CONTINUE_THRESH, DDC_MIN_GAPS_TO_CONTINUE
+from config import (
+    DDC_MAX_ROUNDS, DDC_CCS_CONTINUE_THRESH, DDC_MIN_GAPS_TO_CONTINUE,
+    DDC_CHALLENGE_STRENGTH_THRESH,
+)
 from src.agents.state import LexAgentState
 from src.utils.logger import get_logger
 
@@ -44,9 +54,10 @@ class DynamicDebateController:
       Hard stops (always TERMINATE):
         - Defense conceded
         - Maximum rounds reached
-      CONTINUE if:
-        - (avg_CCS < 0.60 AND gaps >= 1)  — weak citations with evidence gaps
-        - OR (challenge_strength > 0.5 AND gaps >= 1)  — strong challenge with gaps
+      CONTINUE if (Primary path):
+        - avg_CCS < DDC_CCS_CONTINUE_THRESH AND gaps >= DDC_MIN_GAPS_TO_CONTINUE
+      CONTINUE if (Secondary path):
+        - challenge_strength > DDC_CHALLENGE_STRENGTH_THRESH AND gaps >= DDC_MIN_GAPS_TO_CONTINUE
       Default: TERMINATE
     """
 
@@ -84,7 +95,7 @@ class DynamicDebateController:
         # ─── CONTINUE conditions ─────────────────────────
         weak_citations   = avg_ccs < DDC_CCS_CONTINUE_THRESH
         has_gaps         = len(gaps) >= DDC_MIN_GAPS_TO_CONTINUE
-        strong_challenge = challenge_str > 0.5
+        strong_challenge = challenge_str > DDC_CHALLENGE_STRENGTH_THRESH
 
         if weak_citations and has_gaps:
             reason = (

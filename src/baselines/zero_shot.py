@@ -7,36 +7,19 @@ No retrieval, no debate, no verification. Pure LLM generation.
 This is the weakest baseline and establishes a floor for HR/CAS.
 """
 
-import re
 import os
 import sys
 from typing import List
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
+from src.baselines.citation_utils import _extract_citations_regex
 from src.agents.prosecutor_agent import _invoke_llm
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 
-def _extract_citations_regex(text: str) -> List[dict]:
-    """Extract case citations from raw text using regex.
-
-    Matches patterns like "Case Name v. Case Name, [citation]".
-    Shared across all baselines for consistent citation extraction.
-
-    Args:
-        text: Raw LLM-generated answer text.
-
-    Returns:
-        List of dicts with 'case_name' and 'raw_cite' keys, capped at 5.
-    """
-    if not text:
-        return []
-    pattern = r'([A-Z][a-zA-Z\s]+v\.?\s+[A-Z][a-zA-Z\s,\.]+)'
-    matches = re.findall(pattern, text)
-    return [{"case_name": m.strip(), "raw_cite": m.strip()} for m in matches[:5]]
 
 
 def zero_shot_answer(query: str, jurisdiction: str, llm) -> dict:

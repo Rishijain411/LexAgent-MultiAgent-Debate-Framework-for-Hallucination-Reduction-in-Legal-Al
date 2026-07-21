@@ -43,6 +43,8 @@ from src.utils.logger import get_logger
 from config import (
     CCS_EXACT_WEIGHT, CCS_FUZZY_WEIGHT, CCS_SEMANTIC_WEIGHT,
     CCS_VERIFIED_THRESHOLD, CCS_UNCERTAIN_THRESHOLD,
+    CCE_HOLDING_SEM_THRESHOLD, CCE_HOLDING_FALLBACK_SCORE,
+    CCE_FUZZY_THRESHOLD_RATIO,
 )
 
 logger = get_logger(__name__)
@@ -131,7 +133,7 @@ class CitationConfidenceEngine:
                     )
                     sem_sim = float(util.cos_sim(holding_vec, doc_vec))
                     # Demote if holding doesn't semantically match stored text
-                    exact_score = 1.0 if sem_sim > 0.75 else 0.7
+                    exact_score = 1.0 if sem_sim > CCE_HOLDING_SEM_THRESHOLD else CCE_HOLDING_FALLBACK_SCORE
                     exact_evidence = retrieved_text[:200]
             except Exception as e:
                 logger.debug("Exact match ChromaDB lookup failed: %s", e)
@@ -149,7 +151,7 @@ class CitationConfidenceEngine:
 
         # Only credit fuzzy score if it meets a minimum relevance threshold
         # (85% of VERIFIED threshold = 0.6375)
-        fuzzy_threshold = CCS_VERIFIED_THRESHOLD * 0.85
+        fuzzy_threshold = CCS_VERIFIED_THRESHOLD * CCE_FUZZY_THRESHOLD_RATIO
         fuzzy_score = fuzzy_score if fuzzy_score >= fuzzy_threshold else 0.0
 
         # ─── Tier 3: Semantic similarity ────────────────
@@ -223,7 +225,7 @@ class CitationConfidenceEngine:
             ccs_values.append(result["ccs"])
 
         avg_ccs = (round(sum(ccs_values) / len(ccs_values), 4)
-                   if ccs_values else 0.5)
+                   if ccs_values else 0.0)
 
         logger.info(
             "CCE scored %d citations: avg_CCS=%.4f | "

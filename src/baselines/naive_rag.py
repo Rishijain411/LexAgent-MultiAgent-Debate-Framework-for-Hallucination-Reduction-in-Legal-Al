@@ -7,33 +7,19 @@ Retrieves top-5 passages via dense retrieval, generates answer in one shot.
 No debate, no CCE, no DDC, no memory.
 """
 
-import re
 import os
 import sys
 from typing import List
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
+from src.baselines.citation_utils import _extract_citations_regex
 from src.agents.prosecutor_agent import _invoke_llm, _format_passages
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 
-def _extract_citations_regex(text: str) -> List[dict]:
-    """Extract case citations from raw text using regex.
-
-    Args:
-        text: Raw LLM-generated answer text.
-
-    Returns:
-        List of dicts with 'case_name' and 'raw_cite' keys, capped at 5.
-    """
-    if not text:
-        return []
-    pattern = r'([A-Z][a-zA-Z\s]+v\.?\s+[A-Z][a-zA-Z\s,\.]+)'
-    matches = re.findall(pattern, text)
-    return [{"case_name": m.strip(), "raw_cite": m.strip()} for m in matches[:5]]
 
 
 def naive_rag_answer(query: str, jurisdiction: str, llm, retriever) -> dict:
